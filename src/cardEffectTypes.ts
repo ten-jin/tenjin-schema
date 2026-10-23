@@ -682,10 +682,10 @@ export interface CardRoles {
 }
 export type CardRole = keyof CardRoles
 export interface ConfigGameCards<V extends CardEffectVocabulary = DefaultVocabulary> {
-	sourceUrl?: string
 	hash?: string | undefined
 	name: string
 	version: string
+	sourceUrl?: string
 	sets: Record<string, string>
 	banned?: Record<string, string> | undefined
 	colors: {
@@ -715,12 +715,12 @@ export interface ConfigGameDeck {
 	sideboard?: string | undefined
 }
 export interface ConfigGameMode {
-	sourceUrl?: string
 	sets?: Record<string, string> | undefined
 	hash?: string | undefined
 	gameName: string
 	name: string
 	version: string
+	sourceUrl?: string
 	players: number
 	games?: number | undefined
 	teamSize?: number | undefined

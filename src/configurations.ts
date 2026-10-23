@@ -33,8 +33,8 @@ const resourceDeckRules = object<ConfigGameResourceDeck>({ ...sizeFields, ...dec
 const sideboard = object<ConfigGameSideboard>(sizeFields, ['minimumSize'])
 const sites = object<ConfigGameSite>({ ...sizeFields, choose: literal('random', 'unique') }, ['minimumSize'])
 const deck = object<ConfigGameDeck>({ sourceUrl, hash: name, name, gameName: name, cards: string, sideboard: string }, ['name', 'gameName', 'cards'])
-const mode = object<ConfigGameMode>({ sourceUrl,
-	sets: dates, hash: name, gameName: name, name, version: name, players: positiveCount, games: positiveCount, teamSize: positiveCount,
+const mode = object<ConfigGameMode>({
+	sets: dates, hash: name, gameName: name, name, version: name, sourceUrl, players: positiveCount, games: positiveCount, teamSize: positiveCount,
 	points: count, leaders: literal(0, 1), chosens: count, colorLimit: count,
 	sites: value => sites(value) && orderedSize(value), sideboard: value => sideboard(value) && orderedSize(value), banned: dates,
 	mainDeck: value => mainDeckRules(value) && orderedSize(value), manaDeck: value => resourceDeckRules(value) && orderedSize(value),
@@ -72,8 +72,8 @@ export function validateGameModeRules(game: Parameters<typeof cardClassification
 export function createConfigurationValidators<const V extends CardEffectVocabulary>(vocabulary: V, options: { variantAliases?: (id: string) => readonly string[] } = {}) {
 	const cards = createCardEffectValidators(vocabulary)
 	const stringMap = stringRecord(string)
-	const game = object<ExportedGameCards<V>>({ sourceUrl,
-		hash: name, name, version: name, sets: dates, banned: dates,
+	const game = object<ExportedGameCards<V>>({
+		hash: name, name, version: name, sourceUrl, sets: dates, banned: dates,
 		cardRoles: object({ leader: name, site: name, resource: name, siteOnly: name }), rules,
 		terminology: value => stringMap(value) && record(value) && ['leader', 'site', 'resource', 'siteOnly'].every(key => !Object.hasOwn(value, key) || property(value, key, () => invalid('role label defined only in cardRoles'))),
 		colors: value => record(value) && required(value, ['mainDeck', 'manaDeck']) && stringMap(value),
