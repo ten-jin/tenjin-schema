@@ -12,17 +12,17 @@ import { createCardEffectValidators } from 'tenjin-schema/cardEffects'
 import type { EffectInstance } from 'tenjin-schema/cardEffectTypes'
 
 const vocabulary = {
-  ...cardEffectVocabulary,
-  CARD_STATS: [...cardEffectVocabulary.CARD_STATS, 'armor'],
-  MODIFIER_TYPES: [...cardEffectVocabulary.MODIFIER_TYPES, 'fortified'],
-  COST_TYPES: [...cardEffectVocabulary.COST_TYPES, 'fuel'],
-  TURN_STEPS: [...cardEffectVocabulary.TURN_STEPS, 'dawn'],
+	...cardEffectVocabulary,
+	CARD_STATS: [...cardEffectVocabulary.CARD_STATS, 'armor'],
+	MODIFIER_TYPES: [...cardEffectVocabulary.MODIFIER_TYPES, 'fortified'],
+	COST_TYPES: [...cardEffectVocabulary.COST_TYPES, 'fuel'],
+	TURN_STEPS: [...cardEffectVocabulary.TURN_STEPS, 'dawn'],
 } as const
 
 const validators = createCardEffectValidators(vocabulary)
 const effect: EffectInstance<typeof vocabulary> = {
-  modifiers: [{ type: 'fortified', amount: { stat: 'armor', card: 'recipient' } }],
-  costs: { phase: 'dawn', costs: [{ type: 'fuel', amount: 1 }] },
+	modifiers: [{ type: 'fortified', amount: { stat: 'armor', card: 'recipient' } }],
+	costs: { phase: 'dawn', costs: [{ type: 'fuel', amount: 1 }] },
 }
 validators.isEffect(effect)
 ```

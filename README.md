@@ -68,23 +68,23 @@ See the [effect fields README](docs/effects/README.md) for costs, selections, co
 
 ```json
 {
-  "sets": { "DEMO": "2026-09-27" },
-  "hash": "example-standard-v1",
-  "gameName": "Example Game",
-  "name": "Standard",
-  "version": "1.0",
-  "players": 2,
-  "games": 1,
-  "teamSize": 1,
-  "points": 3,
-  "leaders": 1,
-  "chosens": 1,
-  "colorLimit": 3,
-  "sites": { "minimumSize": 3, "maximumSize": 3, "choose": "unique" },
-  "sideboard": { "minimumSize": 0, "maximumSize": 5 },
-  "banned": {},
-  "mainDeck": { "minimumSize": 50, "maximumSize": 50, "copyLimit": 4 },
-  "manaDeck": { "minimumSize": 10, "maximumSize": 10 }
+	"sets": { "DEMO": "2026-09-27" },
+	"hash": "example-standard-v1",
+	"gameName": "Example Game",
+	"name": "Standard",
+	"version": "1.0",
+	"players": 2,
+	"games": 1,
+	"teamSize": 1,
+	"points": 3,
+	"leaders": 1,
+	"chosens": 1,
+	"colorLimit": 3,
+	"sites": { "minimumSize": 3, "maximumSize": 3, "choose": "unique" },
+	"sideboard": { "minimumSize": 0, "maximumSize": 5 },
+	"banned": {},
+	"mainDeck": { "minimumSize": 50, "maximumSize": 50, "copyLimit": 4 },
+	"manaDeck": { "minimumSize": 10, "maximumSize": 10 }
 }
 ```
 
@@ -94,9 +94,9 @@ See the [effect fields README](docs/effects/README.md) for costs, selections, co
 
 ```json
 {
-  "name": "Scout Deck",
-  "gameName": "Example Game",
-  "cards": "DEMO-001-4 DEMO-002-1"
+	"name": "Scout Deck",
+	"gameName": "Example Game",
+	"cards": "DEMO-001-4 DEMO-002-1"
 }
 ```
 

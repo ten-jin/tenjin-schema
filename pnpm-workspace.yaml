@@ -1,0 +1,7 @@
+overrides:
+  oxfmt: link:../oxfmt-sanity/npm/oxfmt
+peerDependencyRules:
+  allowAny:
+    - vite
+  allowedVersions:
+    vite: '*'

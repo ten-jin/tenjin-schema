@@ -665,44 +665,44 @@ test('history queries allow independent player and actor defaults while retainin
 
 
 test('compact event-count conditions reuse recorded metadata and all ordinary numeric gates', () => {
-    const conditional: import('../src/cardEffectTypes.ts').CardConditional = {
-        type: 'eventCount', event: 'played', stage: 'initiated', exclude: 'recipient',
-        player: { ownerOf: 'eventSubject' }, role: 'subjectController', relation: 'opponent', phase: 'beginning',
-        cardTypes: [['spell', 'unit'], ['custom-tag', 'unit']], excludeCardTypes: ['token'], typesFrom: 'current', isAtSite: false,
-        paidCosts: { costs: [{ type: 'mana', amount: { stat: 'strength', card: { from: 'costSelection', cost: 'revealSelect', index: 0 } } }] },
-        min: 0, max: { playerStat: { stat: 'points', player: 'self' } }, compare: [{ operator: '!=', value: 2 }],
-        not: true, unlessPaidAdditionalCost: true, eventPhase: 'ending',
-    }
-    assert.equal(validators.isConditional(conditional), true)
-    assert.equal(validators.isCardEffect({ playModifiers: [{ type: 'strength', amount: 2, conditional: [conditional] }], effects: { played: [{ conditionalsSource: [conditional], conditionalsTarget: [conditional], effect: { select: { query: { conditional: [conditional] } }, draw: 1 } }] } }), true)
-    for (const event of cardEffectVocabulary.HISTORY_EVENTS) assert.equal(validators.isConditional({ type: 'eventCount', event }), true)
-    assert.equal(validators.isConditional({ type: 'eventCount', event: 'killed', role: 'subjectController', relation: 'team', cardTypes: ['unit'], phase: 'beginning', window: 'turn', max: 0 }), true)
+		const conditional: import('../src/cardEffectTypes.ts').CardConditional = {
+				type: 'eventCount', event: 'played', stage: 'initiated', exclude: 'recipient',
+				player: { ownerOf: 'eventSubject' }, role: 'subjectController', relation: 'opponent', phase: 'beginning',
+				cardTypes: [['spell', 'unit'], ['custom-tag', 'unit']], excludeCardTypes: ['token'], typesFrom: 'current', isAtSite: false,
+				paidCosts: { costs: [{ type: 'mana', amount: { stat: 'strength', card: { from: 'costSelection', cost: 'revealSelect', index: 0 } } }] },
+				min: 0, max: { playerStat: { stat: 'points', player: 'self' } }, compare: [{ operator: '!=', value: 2 }],
+				not: true, unlessPaidAdditionalCost: true, eventPhase: 'ending',
+		}
+		assert.equal(validators.isConditional(conditional), true)
+		assert.equal(validators.isCardEffect({ playModifiers: [{ type: 'strength', amount: 2, conditional: [conditional] }], effects: { played: [{ conditionalsSource: [conditional], conditionalsTarget: [conditional], effect: { select: { query: { conditional: [conditional] } }, draw: 1 } }] } }), true)
+		for (const event of cardEffectVocabulary.HISTORY_EVENTS) assert.equal(validators.isConditional({ type: 'eventCount', event }), true)
+		assert.equal(validators.isConditional({ type: 'eventCount', event: 'killed', role: 'subjectController', relation: 'team', cardTypes: ['unit'], phase: 'beginning', window: 'turn', max: 0 }), true)
 })
 
 test('compact history filters stay strict and keep recorded phases separate from card phases', () => {
-    const base = { type: 'eventCount', event: 'played' }
-    for (const fields of [
-        { event: undefined }, { event: 'missing' }, { window: 'game' }, { amount: 1 }, { query: {} }, { subject: {} },
-        { player: 'missing' }, { role: 'subject' }, { relation: 'missing' }, { phase: 'missing' }, { stage: 'completed' },
-        { cardTypes: [1] }, { exclude: 'missing' }, { typesFrom: 'missing' }, { isAtSite: 'yes' },
-        { paidCosts: { costs: [{ type: 'missing', amount: 1 }] } }, { min: 'many' }, { compare: { operator: '~', value: 1 } },
-        { source: { area: 'discard' } }, { card: 'recipient' }, { currentObject: true },
-    ]) assert.equal(validators.isConditional({ ...base, ...fields }), false)
-    assert.equal(validators.isConditional({ type: 'tapped', event: 'played' }), false)
-    assert.equal(validators.isConditional({ type: 'amount', amount: 1, exclude: 'recipient' }), false)
-    const result = validators.validateEffect({ modifiers: [{ type: 'strength', conditional: [{ ...base, paidCosts: { costs: [{ type: 'mana', amount: 'bad' }] } }] }] })
-    assert.equal(result.ok, false)
-    if (!result.ok) assert.equal(result.issues[0]?.path, 'modifiers[0].conditional[0].paidCosts.costs[0].amount')
+		const base = { type: 'eventCount', event: 'played' }
+		for (const fields of [
+				{ event: undefined }, { event: 'missing' }, { window: 'game' }, { amount: 1 }, { query: {} }, { subject: {} },
+				{ player: 'missing' }, { role: 'subject' }, { relation: 'missing' }, { phase: 'missing' }, { stage: 'completed' },
+				{ cardTypes: [1] }, { exclude: 'missing' }, { typesFrom: 'missing' }, { isAtSite: 'yes' },
+				{ paidCosts: { costs: [{ type: 'missing', amount: 1 }] } }, { min: 'many' }, { compare: { operator: '~', value: 1 } },
+				{ source: { area: 'discard' } }, { card: 'recipient' }, { currentObject: true },
+		]) assert.equal(validators.isConditional({ ...base, ...fields }), false)
+		assert.equal(validators.isConditional({ type: 'tapped', event: 'played' }), false)
+		assert.equal(validators.isConditional({ type: 'amount', amount: 1, exclude: 'recipient' }), false)
+		const result = validators.validateEffect({ modifiers: [{ type: 'strength', conditional: [{ ...base, paidCosts: { costs: [{ type: 'mana', amount: 'bad' }] } }] }] })
+		assert.equal(result.ok, false)
+		if (!result.ok) assert.equal(result.issues[0]?.path, 'modifiers[0].conditional[0].paidCosts.costs[0].amount')
 })
 
 test('games opt into compact history conditions and configure their event names independently', () => {
-    const vocabulary = { ...emptyVocabulary, CONDITIONAL_TYPES: ['eventCount'], HISTORY_EVENTS: ['launch'], PLAYER_TARGETS: ['crew'], TURN_STEPS: ['dawn'] } as const
-    const custom = createCardEffectValidators(vocabulary)
-    const condition: import('../src/cardEffectTypes.ts').CardConditional<typeof vocabulary> = { type: 'eventCount', event: 'launch', relation: 'crew', phase: 'dawn', exclude: 'recipient', min: 2 }
-    assert.equal(custom.isConditional(condition), true)
-    assert.equal(custom.isConditional({ type: 'eventCount', event: 'played' }), false)
-    assert.equal(custom.isConditional({ type: 'eventCount', event: 'launch', relation: 'self' }), false)
-    assert.equal(createCardEffectValidators({ ...vocabulary, CONDITIONAL_TYPES: [] }).isConditional(condition), false)
+		const vocabulary = { ...emptyVocabulary, CONDITIONAL_TYPES: ['eventCount'], HISTORY_EVENTS: ['launch'], PLAYER_TARGETS: ['crew'], TURN_STEPS: ['dawn'] } as const
+		const custom = createCardEffectValidators(vocabulary)
+		const condition: import('../src/cardEffectTypes.ts').CardConditional<typeof vocabulary> = { type: 'eventCount', event: 'launch', relation: 'crew', phase: 'dawn', exclude: 'recipient', min: 2 }
+		assert.equal(custom.isConditional(condition), true)
+		assert.equal(custom.isConditional({ type: 'eventCount', event: 'played' }), false)
+		assert.equal(custom.isConditional({ type: 'eventCount', event: 'launch', relation: 'self' }), false)
+		assert.equal(createCardEffectValidators({ ...vocabulary, CONDITIONAL_TYPES: [] }).isConditional(condition), false)
 })
 
 
