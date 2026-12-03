@@ -37,7 +37,7 @@ const mode = object<ConfigGameMode>({
 	sets: dates, hash: name, gameName: name, name, version: name, sourceUrl, players: positiveCount, games: positiveCount, teamSize: positiveCount,
 	points: count, leaders: literal(0, 1), chosens: count, colorLimit: count,
 	sites: value => sites(value) && orderedSize(value), sideboard: value => sideboard(value) && orderedSize(value), banned: dates,
-	mainDeck: value => mainDeckRules(value) && orderedSize(value), manaDeck: value => resourceDeckRules(value) && orderedSize(value),
+	mainDeck: value => mainDeckRules(value) && orderedSize(value), manaDeck: value => resourceDeckRules(value) && orderedSize(value), botDeck: deck,
 }, ['gameName', 'name', 'version', 'players', 'points', 'mainDeck'])
 
 function matchingGame(value: unknown, gameName?: string): boolean {
@@ -48,6 +48,7 @@ export function isDeckConfiguration(value: unknown, gameName?: string): value is
 }
 export function isModeConfiguration(value: unknown, gameName?: string): value is ConfigGameMode {
 	if (!mode(value) || !record(value) || !matchingGame(value, gameName)) return false
+	if (value.botDeck !== undefined && !property(value, 'botDeck', deck => matchingGame(deck, typeof value.gameName === 'string' ? value.gameName : undefined))) return false
 	if (value.teamSize !== undefined && !property(value, 'teamSize', size => typeof size === 'number' && typeof value.players === 'number' && value.players % size === 0 || invalid('teamSize dividing players evenly'))) return false
 	if (record(value.sites) && value.sites.choose === 'unique' && !property(value, 'sites', sites => record(sites) && property(sites, 'minimumSize', positiveCount))) return false
 

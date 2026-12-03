@@ -733,6 +733,8 @@ export interface ConfigGameMode {
 	banned?: Record<string, string> | undefined
 	mainDeck: ConfigGameMainDeck
 	manaDeck?: ConfigGameResourceDeck | undefined
+	/** A legal deck for this mode that the game's bot plays well, offered as the bot's deck by default. */
+	botDeck?: ConfigGameDeck | undefined
 }
 export interface ConfigGameRules {
 	leaderColorIdentity?: boolean

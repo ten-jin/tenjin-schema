@@ -84,9 +84,12 @@ See the [effect fields README](docs/effects/README.md) for costs, selections, co
 	"sideboard": { "minimumSize": 0, "maximumSize": 5 },
 	"banned": {},
 	"mainDeck": { "minimumSize": 50, "maximumSize": 50, "copyLimit": 4 },
-	"manaDeck": { "minimumSize": 10, "maximumSize": 10 }
+	"manaDeck": { "minimumSize": 10, "maximumSize": 10 },
+	"botDeck": { "name": "Scout Deck", "gameName": "Example Game", "cards": "DEMO-001-4 DEMO-002-1" }
 }
 ```
+
+`botDeck` is an optional deck, legal in this mode, that Tenjin offers as the bot's deck by default.
 
 ## Decks
 

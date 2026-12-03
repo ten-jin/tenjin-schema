@@ -49,6 +49,13 @@ test('mode decks combine construction and draw rules', () => {
 	for (const colorLimit of [-1,1.5]) assert.equal(validators.isModeConfiguration({ ...mode, colorLimit }), false)
 })
 
+test('modes may recommend a bot deck for their own game', () => {
+	const botDeck = { name: 'Scout Deck', gameName: 'Example', cards: 'one-3', sideboard: 'one-1' }
+	assert.equal(validators.isModeConfiguration({ ...mode, botDeck }, 'Example'), true)
+	assert.deepEqual(validators.validateModeConfiguration({ ...mode, botDeck: { ...botDeck, gameName: 'Other' } }), { ok: false, issues: [{ path: 'botDeck.gameName', expected: 'gameName "Example"' }] })
+	for (const invalid of [{ ...botDeck, cards: 3 }, { name: 'Scout Deck', gameName: 'Example' }, { ...botDeck, deck: 'one-3' }]) assert.equal(validators.isModeConfiguration({ ...mode, botDeck: invalid }), false)
+})
+
 test('resource classifications use game roles independently of modes', () => {
 	const selectedMode = { ...mode, manaDeck: { minimumSize: 0 } }
 	for (const types of [['leader','site'],['leader','resource'],['site','resource']]) {
