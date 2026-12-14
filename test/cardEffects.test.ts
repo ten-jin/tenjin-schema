@@ -26,7 +26,6 @@ const emptyVocabulary = {
 	HISTORY_EVENTS: [],
 	EFFECT_RULE_KEYS: [],
 	SITE_CONDITIONALS: [],
-	CORE_AMOUNTS: [],
 	DAMAGE_AMOUNTS: [],
 	CONDITIONAL_TYPES: [],
 	EFFECT_INSTRUCTION_KINDS: [],
@@ -111,31 +110,30 @@ test('cycles fail at the back-reference and shared subtrees remain valid', () =>
 
 test('effect contracts retain choices, dynamic amounts, and temporary lifetimes', () => {
 	const ability = {
-		additionalCosts: [{ optionality: 'optional', chooseOne: true, costs: [{ type: 'revealSelect', amount: 1, query: { cardTypes: ['unit'], players: 'self', source: { area: 'hand' } } }, { type: 'revealSelect', amount: 1, query: { cardTypes: ['unit'], players: 'team', source: { area: 'inPlay' } } }] }],
+		additionalCosts: [{ optionality: 'optional', chooseOne: true, costs: [{ type: 'reveal', subject: 'select', amount: 1, query: { cardTypes: ['unit'], players: 'self', source: { area: 'hand' } } }, { type: 'reveal', subject: 'select', amount: 1, query: { cardTypes: ['unit'], players: 'team', source: { area: 'inPlay' } } }] }],
 		setupChoices: { extras: { ifInDeck: { cardTypes: ['pool-provider'] }, query: { cardTypes: ['leader'] }, count: 3, distinctNames: true, excludeStarting: true } },
 		effects: {
 			canPlayTo: [{ playTo: [{ action: 'allow', scope: 'sites', exclusive: true }] }],
 			hold: [{ targetQuery: { players: 'opponent', source: { area: 'here' } }, effect: { kills: true, routing: { subject: 'effectSource' } } }],
-			onPlayed: [{ targetQuery: { cardTypes: [['gear', 'site-only']] }, effect: { draw: 1 } }],
 			onStrengthReduced: [{ minimumEventAmount: 2, effect: { draw: 1 } }],
 			onExhaust: [{ targetQuery: { source: { cards: 'effectSource' } }, effect: { draw: 1 } }],
-			played: [{ effect: {
+			played: [{ targetQuery: { cardTypes: [['gear', 'site-only']] }, effect: { draw: 1 } }, { effect: {
 				choice: { mode: 'effect', count: 2, distinct: true, options: [{ draw: 1 }, { draw: 2 }] },
 				flow: { forEach: { cards: 'selection', order: 'chosen', effect: { play: { subject: 'recipient', payment: false, controller: 'owner', destinations: ['lastLocation', 'base'] } } } },
-				register: { onPlayed: [{ duration: 'turn', remainingUses: 3, usagePerPlayer: true, effect: { draw: 1 } }] },
+				register: { played: [{ targetQuery: {}, duration: 'turn', remainingUses: 3, usagePerPlayer: true, effect: { draw: 1 } }] },
 				modifiers: [{ type: 'playPermission', subject: 'selection', duration: 'nextEnding', playPermission: { from: 'banished', cost: 'normal', exit: 'normal' } }],
-				damage: { amount: { stat: 'strength', card: { from: 'costSelection', cost: 'revealSelect', index: 0 } } },
+				damage: { amount: { stat: 'strength', card: { from: 'costSelection', cost: 'reveal', index: 0 } } },
 			} }],
 		},
 	}
 	assert.equal(validators.isCardEffect(ability), true)
 	assert.equal(validators.isEffect({ replacePlay: true, spawn: { name: 'mech', baseStrength: 3, count: { count: 'previousSelection' }, to: 'lastLocation' } }), true)
 	assert.equal(validators.isEffect({ createCards: { from: { from: 'setupChoice', key: 'extras', index: 0 }, to: 'leader', duration: 'source' }, routing: { resolvingPlayer: 'eventController' } }), true)
-	assert.equal(validators.isEffect({ singleRecipient: true, modifiers: [{ type: 'type', value: 'unit' }, { type: 'baseStrength', amount: 4 }] }), true)
+	assert.equal(validators.isEffect({ singleRecipient: true, modifiers: [{ type: 'type', addedType: 'unit' }, { type: 'baseStrength', amount: 4 }] }), true)
 })
 
 test('effect fields remain strict for malformed quantities, lifetimes, and nested effects', () => {
-	for (const remainingUses of [-1, 1.5, Infinity]) assert.equal(validators.isCardEffect({ effects: { onPlayed: [{ remainingUses, effect: { draw: 1 } }] } }), false)
+	for (const remainingUses of [-1, 1.5, Infinity]) assert.equal(validators.isCardEffect({ effects: { played: [{ remainingUses, effect: { draw: 1 } }] } }), false)
 	assert.equal(validators.isModifier({ type: 'site-only' }), false)
 	assert.equal(validators.isEffect({ flow: { forEach: { cards: 'selection', effect: { draw: 1 } } } }), false)
 	assert.equal(validators.isEffect({ flow: { forEach: { cards: 'selection', order: 'chosen', effect: { draw: -1 } } } }), false)
@@ -157,39 +155,46 @@ test('activation permissions, next-play grants, and selected banish costs valida
 		assert.equal(validators.isCardEffect({ activatableEffects: [{ activationPlayers, usage: 'oncePerTurn', usagePerPlayer: true, effect: { draw: 1 } }] }), true)
 	}
 	assert.equal(validators.isCardEffect({ activatableEffects: [{ activationPlayers: 'opponent', effect: { draw: 1 } }] }), false)
-	assert.equal(validators.isCardEffect({ activatableEffects: [{ costs: [{ costs: [{ type: 'banishSelect', amount: 1, query: { players: 'self', cardTypes: ['unit', 'gear'], source: { area: 'discard' } } }] }], effect: { draw: 1 } }] }), true)
+	assert.equal(validators.isCardEffect({ activatableEffects: [{ costs: [{ costs: [{ type: 'banish', subject: 'select', amount: 1, query: { players: 'self', cardTypes: ['unit', 'gear'], source: { area: 'discard' } } }] }], effect: { draw: 1 } }] }), true)
 })
 
 test('optional reveal costs use existing choices and payment references', () => {
 	const additionalCosts = [{ optionality: 'optional', chooseOne: true, costs: [
-		{ type: 'revealSelect', amount: 1, query: { players: 'self', source: { area: 'hand' }, cardTypes: ['unit'] } },
-		{ type: 'revealSelect', amount: 1, query: { players: 'team', source: { area: 'inPlay' }, cardTypes: ['unit'] } },
+		{ type: 'reveal', subject: 'select', amount: 1, query: { players: 'self', source: { area: 'hand' }, cardTypes: ['unit'] } },
+		{ type: 'reveal', subject: 'select', amount: 1, query: { players: 'team', source: { area: 'inPlay' }, cardTypes: ['unit'] } },
 	] }]
 	assert.equal(validators.isCardEffect({ additionalCosts }), true)
-	assert.equal(validators.isCardEffect({ effects: { played: [{ conditionalsSource: [{ type: 'amount', amount: { count: { query: { source: { cards: { from: 'costSelection', cost: 'revealSelect' } }, exclude: 'recipient' }, card: 'recipient' } }, min: 1 }], effect: { damage: { amount: { stat: 'strength', card: { from: 'costSelection', cost: 'revealSelect', index: 0 } } } } }] } }), true)
-	assert.equal(validators.isEffect({ damage: { amount: { stat: 'strength', card: { from: 'costSelection', cost: 'revealSelect' } } } }), false)
-	assert.equal(validators.isCardEffect({ additionalCosts: [{ costs: [{ type: 'revealSelect', query: { source: { area: 'unknown' } } }] }] }), false)
+	assert.equal(validators.isCardEffect({ effects: { played: [{ conditionalsSource: [{ type: 'amount', amount: { count: { query: { source: { cards: { from: 'costSelection', cost: 'reveal' } }, exclude: 'recipient' }, card: 'recipient' } }, min: 1 }], effect: { damage: { amount: { stat: 'strength', card: { from: 'costSelection', cost: 'reveal', index: 0 } } } } }] } }), true)
+	assert.equal(validators.isEffect({ damage: { amount: { stat: 'strength', card: { from: 'costSelection', cost: 'reveal' } } } }), false)
+	assert.equal(validators.isCardEffect({ additionalCosts: [{ costs: [{ type: 'reveal', subject: 'select', query: { source: { area: 'unknown' } } }] }] }), false)
 })
 
 test('single-recipient policy belongs to the effect and validates its modifier bundle', () => {
-	const effect = { singleRecipient: true, select: { query: { players: 'team', cardTypes: ['gear'], source: { area: 'inPlay' } }, count: 1 }, modifiers: [{ type: 'type', value: 'unit' }, { type: 'baseStrength', amount: { stat: 'mana', card: 'recipient' } }] }
+	const effect = { singleRecipient: true, select: { query: { players: 'team', cardTypes: ['gear'], source: { area: 'inPlay' } }, count: 1 }, modifiers: [{ type: 'type', addedType: 'unit' }, { type: 'baseStrength', amount: { stat: 'mana', card: 'recipient' } }] }
 	assert.equal(validators.isEffect(effect), true)
 	assert.equal(validators.isEffect({ ...effect, singleRecipient: false }), false)
 	assert.equal(validators.isEffect({ ...effect, singleRecipient: 1 }), false)
 	assert.equal(validators.isEffect({ ...effect, modifiers: [{ type: 'unknown' }] }), false)
-	assert.equal(validators.isModifier({ type: 'type', value: 'unit', singleRecipient: true }), false)
+	assert.equal(validators.isModifier({ type: 'type', addedType: 'unit', singleRecipient: true }), false)
 })
 
-test('string modifier payloads are scalar and retain vocabulary constraints', () => {
-	assert.equal(validators.isModifier({ type: 'type', value: 'arbitrary-tag' }), true)
-	assert.equal(validators.isModifier({ type: 'type', value: 'unit', replaceID: 'transformation' }), true)
-	assert.equal(validators.isEffect({ modifiers: [{ type: 'actionWindows', value: 'contesting' }, { type: 'actionWindows', value: 'response' }] }), true)
-	assert.equal(validators.isModifier({ type: 'actionWindows', value: 'unknown' }), false)
-	assert.equal(validators.isModifier({ type: 'type', value: 1 }), false)
-	assert.equal(validators.isModifier({ type: 'type', value: ['unit'] }), false)
-	assert.equal(validators.isModifier({ type: 'type', value: 'unit', amount: 1 }), false)
-	assert.equal(validators.isEffect({ modifiers: [{ type: 'type', value: 'unit', copyFrom: 'recipient' }] }), false)
+test('named modifier payloads are scalar and retain vocabulary constraints', () => {
+	assert.equal(validators.isModifier({ type: 'type', addedType: 'arbitrary-tag' }), true)
+	assert.equal(validators.isModifier({ type: 'type', addedType: 'unit', replaceID: 'transformation' }), true)
+	assert.equal(validators.isEffect({ modifiers: [{ type: 'actionWindows', actionWindow: 'contesting' }, { type: 'actionWindows', actionWindow: 'response' }] }), true)
+	assert.equal(validators.isModifier({ type: 'actionWindows', actionWindow: 'unknown' }), false)
+	assert.equal(validators.isModifier({ type: 'type', addedType: 1 }), false)
+	assert.equal(validators.isModifier({ type: 'type', addedType: ['unit'] }), false)
+	assert.equal(validators.isModifier({ type: 'type', addedType: 'unit', amount: 1 }), false)
+	assert.equal(validators.isEffect({ modifiers: [{ type: 'type', addedType: 'unit', copyFrom: 'recipient' }] }), false)
 	assert.equal(validators.isCardEffect({ actionWindows: ['response'], activatableEffects: [{ actionWindows: ['contesting'], effect: { draw: 1 } }] }), true)
+
+	assert.equal(validators.isModifier({ type: 'type', value: 'unit' }), false)
+	assert.equal(validators.isModifier({ type: 'actionWindows', addedType: 'unit' }), false)
+	assert.equal(validators.isModifier({ type: 'actionWindows', value: 'contesting' }), false)
+	assert.equal(validators.isConditional({ type: 'showdown', anywhere: true }), true)
+	assert.equal(validators.isConditional({ type: 'showdownActive' }), false)
+	assert.equal(validators.isConditional({ type: 'tank' }), false)
 })
 
 test('granted abilities reuse ordinary definitions and reject malformed payloads', () => {
@@ -216,7 +221,7 @@ test('ability grants share card behavior and support queried filtered copies wit
 })
 
 test('amount expressions reference scoped payments and preserved card sets', () => {
-	for (const amount of [{ payment: { cost: 'manaRecycle', group: 'additional' } }, { payment: { cost: 'mana' } }, { count: 'previousSelection' }, { count: { from: 'costSelection', cost: 'revealSelect' } }]) {
+	for (const amount of [{ payment: { cost: 'manaRecycle', group: 'additional' } }, { payment: { cost: 'mana' } }, { count: 'previousSelection' }, { count: { from: 'costSelection', cost: 'reveal' } }]) {
 		assert.equal(validators.isEffect({ select: { query: { cardTypes: ['unit'] }, count: amount }, damage: { amount } }), true)
 	}
 	for (const amount of [{ payment: { cost: 'unknown' } }, { payment: { cost: 'mana', group: 1 } }, { count: 'unknown' }, { payment: { cost: 'mana' }, count: 'selection' }, { stat: 'strength', card: 'recipient', count: 'selection' }]) {
@@ -239,7 +244,8 @@ test('setup choice pools and source-bound creation are independent of the card r
 test('registered triggers match players through captured scalar card references', () => {
 	const effect = { register: { hold: [{ captureTargets: true, remainingUses: 1, initiatingPlayer: { ownerOf: { from: 'previousSelection' } }, effect: { zoneChanges: [{ to: 'hand' }], routing: { subject: 'previousSelection' } } }] } }
 	assert.equal(validators.isEffect(effect), true)
-	assert.equal(validators.isCardEffect({ effects: { onKill: [{ initiatingPlayer: { controllerOf: 'eventSubject' }, effect: { draw: 1 } }] } }), true)
+	assert.equal(validators.isCardEffect({ effects: { killed: [{ targetQuery: {}, initiatingPlayer: { controllerOf: 'eventSubject' }, effect: { draw: 1 } }] } }), true)
+	for (const key of ['onPlayed', 'onKill', 'onDiscard', 'onBurn', 'onEnhance', 'onStun']) assert.equal(validators.isCardEffect({ effects: { [key]: [{ targetQuery: {}, effect: { draw: 1 } }] } }), false, key)
 	for (const initiatingPlayer of [{ ownerOf: 'selection' }, { ownerOf: 'unknown' }, { ownerOf: 'recipient', controllerOf: 'recipient' }, { ownerOf: { from: 'setupChoice', key: 'pool' } }]) {
 		assert.equal(validators.isEffect({ register: { hold: [{ ...effect.register.hold[0], initiatingPlayer }] } }), false)
 	}
@@ -295,7 +301,7 @@ test('subtraction amounts compose ordinary expressions across modifiers, damage 
 })
 
 test('resource draw counts share payment expressions and retain nonnegative literal counts', () => {
-	assert.equal(validators.isEffect({ drawMana: { amount: { payment: { cost: 'buffSelect' } }, isReady: true } }), true)
+	assert.equal(validators.isEffect({ drawMana: { amount: { payment: { cost: 'buff' } }, isReady: true } }), true)
 	assert.equal(validators.isEffect({ drawMana: { amount: 0 } }), true)
 	assert.equal(validators.isEffect({ drawMana: { amount: -1 } }), false)
 	assert.equal(validators.isEffect({ drawMana: { amount: { payment: { cost: 'unknown' } } } }), false)
@@ -364,7 +370,7 @@ test('draw, XP and spawn accept shared count expressions with validated queries 
 		{ count: { query: { players: 'self', cardTypes: ['unit'], source: { area: 'inPlay' } } } },
 		{ count: { from: 'previousSelection' } },
 		{ payment: { cost: 'manaRecycle', group: 'additional' } },
-		{ stat: 'strength', card: { from: 'costSelection', cost: 'revealSelect', index: 0 } },
+		{ stat: 'strength', card: { from: 'costSelection', cost: 'reveal', index: 0 } },
 		{ aggregate: { operation: 'max', stat: 'strength', query: { cardTypes: ['unit'] } } },
 		{ playerStat: { stat: 'xp', player: 'self' } },
 		{ calculation: { operation: 'subtract', left: { count: 'selection' }, right: 1, minimum: 0 } },
@@ -495,7 +501,7 @@ test('selection references accept signed safe integer indexes while setup and pa
 		assert.equal(validators.isEffect({ damage: { amount: { stat: 'strength', card } }, routing: { subject: card } }), true)
 	}
 	for (const index of [-0.5, Number.MAX_SAFE_INTEGER + 1, Infinity, NaN]) assert.equal(validators.isEffect({ routing: { subject: { from: 'previousSelection', index } } }), false)
-	for (const card of [{ from: 'setupChoice', key: 'test', index: -1 }, { from: 'costSelection', cost: 'revealSelect', index: -1 }]) assert.equal(validators.isEffect({ routing: { subject: card } }), false)
+	for (const card of [{ from: 'setupChoice', key: 'test', index: -1 }, { from: 'costSelection', cost: 'reveal', index: -1 }]) assert.equal(validators.isEffect({ routing: { subject: card } }), false)
 })
 
 
@@ -569,7 +575,7 @@ test('player turn amounts compose with adjustments, predicates, counts and cost 
 		assert.equal(validators.isEffect({ addPoints: amount, addBuff: amount, draw: amount, readies: { action: 'ready', amount }, costs: { costs: [{ type: 'mana', amount: 2, multiplier: { calculation: { operation: 'multiply', left: amount, right: 2 } } }] }, requirements: { cards: { count: amount, min: 0 } } }), true)
 		assert.equal(validators.isConditional({ type: 'amount', amount, max: 0, not: true, unlessPaidAdditionalCost: true, eventPhase: 'beginning' }), true)
 	}
-	for (const playerStat of [{ stat: 'drawn', player: 'self' }, { stat: 'points', player: 'self', window: 'turn' }, { stat: 'drawn', player: 'self', window: 'game' }, { stat: 'drawn', window: 'turn' }, { stat: 'drawn', player: 'missing', window: 'turn' }]) assert.equal(validators.amount({ playerStat }), false)
+	for (const playerStat of [{ stat: 'played', player: 'self' }, { stat: 'points', player: 'self', window: 'turn' }, { stat: 'played', player: 'self', window: 'game' }, { stat: 'played', window: 'turn' }, { stat: 'played', player: 'missing', window: 'turn' }]) assert.equal(validators.amount({ playerStat }), false)
 	assert.equal(validators.amount({ playerStat: { stat: 'points', player: 'self' } }), true)
 })
 
@@ -588,7 +594,7 @@ test('games configure current and turn player stats independently, including sha
 
 
 test('filtered event histories compose with existing amount consumers and recorded metadata', () => {
-	const query = { player: { controllerOf: 'recipient' }, role: 'actor', relation: 'team', phase: 'beginning', stage: 'initiated', subject: { cardTypes: [['unit', 'elite'], ['custom-tag', 'elite']], excludeCardTypes: ['token'], exclude: ['recipient', { from: 'previousSelection', index: 0 }], typesFrom: 'current', isAtSite: false }, paidCosts: { costs: [{ type: 'mana', amount: { stat: 'strength', card: { from: 'costSelection', cost: 'revealSelect', index: 0 }, previous: true } }, { type: 'manaRecycle', amount: 2 }] } }
+	const query = { player: { controllerOf: 'recipient' }, role: 'actor', relation: 'team', phase: 'beginning', stage: 'initiated', subject: { cardTypes: [['unit', 'elite'], ['custom-tag', 'elite']], excludeCardTypes: ['token'], exclude: ['recipient', { from: 'previousSelection', index: 0 }], typesFrom: 'current', isAtSite: false }, paidCosts: { costs: [{ type: 'mana', amount: { stat: 'strength', card: { from: 'costSelection', cost: 'reveal', index: 0 }, previous: true } }, { type: 'manaRecycle', amount: 2 }] } }
 	const amount = { count: { event: 'played', query, window: 'turn' } }
 	assert.equal(validators.isEffect({ draw: amount, addPoints: amount, readies: { action: 'ready', amount }, damage: { amount }, modifiers: [{ type: 'strength', amount }], costs: { costs: [{ type: 'mana', amount: 1, multiplier: amount }] } }), true)
 	assert.equal(validators.isConditional({ type: 'amount', amount, compare: [{ operator: '>=', value: 2 }], unlessPaidAdditionalCost: true, not: true }), true)
@@ -669,7 +675,7 @@ test('compact event-count conditions reuse recorded metadata and all ordinary nu
 				type: 'eventCount', event: 'played', stage: 'initiated', exclude: 'recipient',
 				player: { ownerOf: 'eventSubject' }, role: 'subjectController', relation: 'opponent', phase: 'beginning',
 				cardTypes: [['spell', 'unit'], ['custom-tag', 'unit']], excludeCardTypes: ['token'], typesFrom: 'current', isAtSite: false,
-				paidCosts: { costs: [{ type: 'mana', amount: { stat: 'strength', card: { from: 'costSelection', cost: 'revealSelect', index: 0 } } }] },
+				paidCosts: { costs: [{ type: 'mana', amount: { stat: 'strength', card: { from: 'costSelection', cost: 'reveal', index: 0 } } }] },
 				min: 0, max: { playerStat: { stat: 'points', player: 'self' } }, compare: [{ operator: '!=', value: 2 }],
 				not: true, unlessPaidAdditionalCost: true, eventPhase: 'ending',
 		}
@@ -677,6 +683,8 @@ test('compact event-count conditions reuse recorded metadata and all ordinary nu
 		assert.equal(validators.isCardEffect({ playModifiers: [{ type: 'strength', amount: 2, conditional: [conditional] }], effects: { played: [{ conditionalsSource: [conditional], conditionalsTarget: [conditional], effect: { select: { query: { conditional: [conditional] } }, draw: 1 } }] } }), true)
 		for (const event of cardEffectVocabulary.HISTORY_EVENTS) assert.equal(validators.isConditional({ type: 'eventCount', event }), true)
 		assert.equal(validators.isConditional({ type: 'eventCount', event: 'killed', role: 'subjectController', relation: 'team', cardTypes: ['unit'], phase: 'beginning', window: 'turn', max: 0 }), true)
+		assert.equal(validators.isConditional({ type: 'eventCount', event: 'chooseWith', sourceCardTypes: ['spell', 'unit'], cardTypes: ['unit', 'gear'], controller: 'opponent', min: 2 }), true)
+		assert.equal(validators.amount({ count: { event: 'chooseWith', window: 'turn', query: { sourceCardTypes: ['spell'], subject: { controller: 'opponent' } } } }), true)
 })
 
 test('compact history filters stay strict and keep recorded phases separate from card phases', () => {
@@ -684,7 +692,7 @@ test('compact history filters stay strict and keep recorded phases separate from
 		for (const fields of [
 				{ event: undefined }, { event: 'missing' }, { window: 'game' }, { amount: 1 }, { query: {} }, { subject: {} },
 				{ player: 'missing' }, { role: 'subject' }, { relation: 'missing' }, { phase: 'missing' }, { stage: 'completed' },
-				{ cardTypes: [1] }, { exclude: 'missing' }, { typesFrom: 'missing' }, { isAtSite: 'yes' },
+				{ cardTypes: [1] }, { exclude: 'missing' }, { typesFrom: 'missing' }, { isAtSite: 'yes' }, { controller: 'missing' }, { sourceCardTypes: [1] },
 				{ paidCosts: { costs: [{ type: 'missing', amount: 1 }] } }, { min: 'many' }, { compare: { operator: '~', value: 1 } },
 				{ source: { area: 'discard' } }, { card: 'recipient' }, { currentObject: true },
 		]) assert.equal(validators.isConditional({ ...base, ...fields }), false)
@@ -757,4 +765,42 @@ test('routing can resolve for the event player', () => {
 test('routing can resolve for the controller of the previous selection', () => {
 	const validators = createCardEffectValidators(cardEffectVocabulary)
 	assert.equal(validators.isEffect({ addPoints: 1, routing: { resolvingPlayer: 'selectedController' } }), true)
+})
+
+test('card costs act on the paying card unless they name a chosen card or the leader', () => {
+	assert.equal(validators.isCost({ type: 'tap' }), true)
+	assert.equal(validators.isCost({ type: 'kill', subject: 'select', amount: 1, matching: ['unit'] }), true)
+	assert.equal(validators.isCost({ type: 'tap', subject: 'leader' }), true)
+	assert.equal(validators.isCost({ type: 'kill', subject: 'leader' }), false)
+	assert.equal(validators.isCost({ type: 'mana', subject: 'select', amount: 1 }), false)
+	assert.equal(validators.isCost({ type: 'tap', subject: 'other' }), false)
+	assert.equal(validators.isCost({ type: 'tapSelf' }), false)
+	assert.equal(validators.isCost({ type: 'discard', subject: 'select', amount: 1, matching: ['spell'] }), true)
+	assert.equal(validators.isCost({ type: 'discard', amount: 1 }), false)
+	assert.equal(validators.isCost({ type: 'recycle', subject: 'select', amount: 1, matching: ['unit'] }), true)
+	assert.equal(validators.isCost({ type: 'recycle' }), true)
+	assert.equal(validators.isCost({ type: 'hand', amount: 1 }), false)
+	assert.equal(validators.isCost({ type: 'discardRecycle', amount: 1 }), false)
+})
+
+test('facedown conditions name whether the card can be played face down or was', () => {
+	const validators = createCardEffectValidators(cardEffectVocabulary)
+	assert.equal(validators.isConditional({ type: 'facedown', scope: 'canPlay' }), true)
+	assert.equal(validators.isConditional({ type: 'facedown', scope: 'played', not: true }), true)
+	assert.equal(validators.isConditional({ type: 'facedown' }), false)
+	assert.equal(validators.isConditional({ type: 'facedown', scope: 'hidden' }), false)
+	assert.equal(validators.isConditional({ type: 'stunned', scope: 'played' }), false)
+	assert.equal(validators.isConditional({ type: 'wasFacedown' }), false)
+	assert.equal(validators.isConditional({ type: 'playsFacedown' }), false)
+})
+
+test('a modifier amount stat names the modifier it totals', () => {
+	const validators = createCardEffectValidators(cardEffectVocabulary)
+	assert.equal(validators.isEffect({ damage: { amount: { stat: 'modifierAmount', modifier: 'assault', card: 'affectingCard' } } }), true)
+	assert.equal(validators.isEffect({ damage: { amount: { aggregate: { operation: 'sum', stat: 'modifierAmount', modifier: 'shield', query: { players: 'self' } } } } }), true)
+	assert.equal(validators.isEffect({ damage: { amount: { stat: 'modifierAmount', card: 'affectingCard' } } }), false)
+	assert.equal(validators.isEffect({ damage: { amount: { stat: 'modifierAmount', modifier: 'sparkle', card: 'affectingCard' } } }), false)
+	assert.equal(validators.isEffect({ damage: { amount: { stat: 'strength', modifier: 'shield', card: 'affectingCard' } } }), false)
+	assert.equal(validators.isEffect({ damage: { amount: { aggregate: { operation: 'sum', stat: 'modifierAmount', query: { players: 'self' } } } } }), false)
+	assert.equal(validators.isEffect({ damage: { amount: { stat: 'shield', card: 'affectingCard' } } }), false)
 })

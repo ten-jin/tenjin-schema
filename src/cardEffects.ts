@@ -1,4 +1,4 @@
-import type { CardEffectVocabulary } from './cardEffectVocabulary.ts'
+import { SUBJECT_COST_TYPES, type CardEffectVocabulary } from './cardEffectVocabulary.ts'
 import { isSiteLocation } from './cardLocations.ts'
 import type { AbilitySet, CardLocation, CardData, CardEffectData, CardConditional, EffectCostDefinition, EffectCostContainer, EffectDefinition, EffectInstance, EffectSelection, ExportedCardData, CardModifier, CardSetQuery, CardSetRequirement } from './cardEffectTypes.ts'
 import { type RecordValue, type Validator, type Check, type FieldValidators, record, number, count, string, boolean, trueValue, object, invalid, required, validate, strings, oneOf, only, values, pathSegments, array, literal, stringRecord } from './primitives.ts'
@@ -24,7 +24,6 @@ export function createCardEffectValidators<const V extends CardEffectVocabulary>
 	const HISTORY_EVENTS = new Set(vocabulary.HISTORY_EVENTS)
 	const EFFECT_RULE_KEYS = new Set(vocabulary.EFFECT_RULE_KEYS)
 	const SITE_CONDITIONALS = new Set(vocabulary.SITE_CONDITIONALS)
-	const CORE_AMOUNTS = new Set(vocabulary.CORE_AMOUNTS)
 	const DAMAGE_AMOUNTS = new Set(vocabulary.DAMAGE_AMOUNTS)
 	const CONDITIONAL_TYPES = new Set(vocabulary.CONDITIONAL_TYPES)
 	const EFFECT_INSTRUCTION_KINDS = Array.from(vocabulary.EFFECT_INSTRUCTION_KINDS)
@@ -36,8 +35,8 @@ export function createCardEffectValidators<const V extends CardEffectVocabulary>
 	const modifierType = (value: unknown) => oneOf(value, MODIFIER_TYPES)
 	const cardStatAmount = (value: unknown) => record(value) && validateStatAmount(value)
 	const dynamicAmount = (value: unknown) => record(value) && (value.payment !== undefined ? validatePaymentAmount(value) : value.count !== undefined ? validateCountAmount(value) : value.aggregate !== undefined ? validateAggregateAmount(value) : value.playerStat !== undefined ? validatePlayerStatAmount(value) : value.gameStat !== undefined ? validateGameStatAmount(value) : value.calculation !== undefined ? validateCalculationAmount(value) : validateStatAmount(value))
-	const amount = (value: unknown) => number(value) || oneOf(value, CORE_AMOUNTS) || dynamicAmount(value)
-	const countAmount = (value: unknown) => count(value) || oneOf(value, CORE_AMOUNTS) || dynamicAmount(value)
+	const amount = (value: unknown) => number(value) || dynamicAmount(value)
+	const countAmount = (value: unknown) => count(value) || dynamicAmount(value)
 	const costAmount = (value: unknown) => amount(value) || value === 'infinityCost'
 	const damageAmount = (value: unknown) => number(value) || oneOf(value, DAMAGE_AMOUNTS) || dynamicAmount(value)
 	const effectPath = pathSegments
@@ -95,6 +94,7 @@ export function createCardEffectValidators<const V extends CardEffectVocabulary>
 			requiredActionWindow: actionWindow,
 			relations: isRelations,
 			isFacedown: trueValue,
+			withinLeaderColors: trueValue,
 			siteController: literal('selected', 'open', 'opponent', 'self'),
 			excludeLocation: (value: unknown): boolean => locationArea(value) || isLocationReference(value),
 		}, [])
@@ -108,11 +108,16 @@ export function createCardEffectValidators<const V extends CardEffectVocabulary>
 			return false
 		if (value.type === 'all' || value.type === 'any') return validateConditionGroup(value)
 		if (value.type === 'eventCount') return validateEventCountCondition(value)
-		conditionalValidators ??= object({ ...conditionalFields, amount }, ['type'])
-		return conditionalValidators(value) && (value.type === 'amount' ? required(value, ['amount']) : value.amount === undefined || invalid('amount only for amount conditions'))
+		conditionalValidators ??= object({ ...conditionalFields, amount, scope: literal('canPlay', 'played') }, ['type'])
+		return conditionalValidators(value) && (value.type === 'amount' ? required(value, ['amount']) : value.amount === undefined || invalid('amount only for amount conditions')) && (value.type === 'facedown' ? required(value, ['scope']) : value.scope === undefined || invalid('scope only for facedown conditions'))
 	}
 	function isCost(value: unknown, resolved = false): boolean {
-		return (resolved ? validateResolvedCost : validateCost)(value)
+		if (!(resolved ? validateResolvedCost : validateCost)(value)) return false
+		const cost = value as { type: string; subject?: string }
+		if (cost.subject === 'leader' && cost.type !== 'tap') return invalid('only tap costs take the leader as subject')
+		if (cost.subject === 'select' && !(SUBJECT_COST_TYPES as readonly string[]).includes(cost.type)) return invalid(`a ${cost.type} cost has no chosen subject`)
+		if (cost.type === 'discard' && cost.subject !== 'select') return invalid('a discard cost discards chosen cards (subject select)')
+		return true
 	}
 	function isCostContainer(value: unknown, resolved: true): value is EffectCostContainer<V, EffectCostDefinition<V> & { amount: number }>
 	function isCostContainer(value: unknown, resolved?: boolean): value is EffectCostContainer<V>
@@ -158,14 +163,16 @@ export function createCardEffectValidators<const V extends CardEffectVocabulary>
 			conditional: array(isConditional), requiresCards: isRequirements, minimum: number,
 			ifNotAlready: boolean, reducesCombatAssignment: boolean, replacementEffects: array(literal('stun', 'negativeStrength', 'returnToHand')),
 			ignoredAbility: modifierType, ignoredProcedure: literal('costPayment', 'combatDamageAssignment'), targetPlayers: playerTarget,
-			oncePerSource: boolean, replaceID: string, sourceCardID: string, playPermission: isPlayPermission, value: string,
+			oncePerSource: boolean, replaceID: string, sourceCardID: string, playPermission: isPlayPermission, addedType: string, actionWindow, appliesTo: value => Array.isArray(value) && value.length > 0 && value.every(item => item === 'spells' || item === 'abilities'),
 		}
 		const validateModifier = effect ? (validateEffectModifierFields ??= object<RecordValue>({ ...modifierValidators, scope: literal('players'), copyFrom: isSingleCardReference, subject: isCardReference }, ['type'])) : (validateModifierFields ??= object(modifierValidators, ['type']))
 		if (!validateModifier(value))
 			return false
-		if (value.value !== undefined && value.type === 'actionWindows' && !actionWindow(value.value)) return false
-		if (value.value !== undefined && value.amount !== undefined) return invalid('one modifier payload: value or amount')
-		if (effect && [value.amount, value.value, value.copyFrom].filter(item => item !== undefined).length > 1)
+		if (value.addedType !== undefined && value.type !== 'type') return invalid('addedType belongs to type modifiers')
+		if (value.actionWindow !== undefined && value.type !== 'actionWindows') return invalid('actionWindow belongs to actionWindows modifiers')
+		const payload = value.addedType ?? value.actionWindow
+		if (payload !== undefined && value.amount !== undefined) return invalid('one modifier payload: a named payload or amount')
+		if (effect && [value.amount, payload, value.copyFrom].filter(item => item !== undefined).length > 1)
 			return false
 		return true
 	}
@@ -321,13 +328,15 @@ export function createCardEffectValidators<const V extends CardEffectVocabulary>
 	}
 	function isMoves(value: RecordValue): boolean { return validateMoves(value) }
 
-	const validateStatAmount = object({ stat: value => oneOf(value, CARD_STATS), card: isSingleCardReference, previous: literal(true) }, ['stat', 'card'])
+	const statModifier = (value: RecordValue) => (value.stat === 'modifierAmount' ? required(value, ['modifier']) : value.modifier === undefined || invalid('modifier only for modifierAmount stats'))
+	const validateStatFields = object({ stat: value => oneOf(value, CARD_STATS), modifier: modifierType, card: isSingleCardReference, previous: literal(true) }, ['stat', 'card'])
+	const validateStatAmount = (value: unknown) => validateStatFields(value) && statModifier(value as RecordValue)
 	const validatePaymentAmount = object({ payment: object({ cost: costType, group: string }, ['cost']) }, ['payment'])
 	const conditionalGuards = { type: (value: unknown) => oneOf(value, CONDITIONAL_TYPES), unlessPaidAdditionalCost: boolean, not: boolean, eventPhase: (value: unknown) => oneOf(value, TURN_STEPS) }
-	const conditionalFields = { ...conditionalGuards, min: amount, max: amount, compare: (value: unknown) => Array.isArray(value) ? array(isCompare)(value) : isCompare(value) }
+	const conditionalFields = { ...conditionalGuards, anywhere: trueValue, min: amount, max: amount, compare: (value: unknown) => Array.isArray(value) ? array(isCompare)(value) : isCompare(value) }
 	const validateConditionGroup = object({ ...conditionalGuards, conditional: array(isConditional) }, ['type', 'conditional'])
-	const eventSubjectFields = { cardTypes: typeFilter, excludeCardTypes: strings, exclude: isCardReference, typesFrom: literal('current'), isAtSite: boolean }
-	const eventQueryFields = { player: isPlayerReference, relation: playerTarget, role: literal('actor', 'subjectController'), phase: (value: unknown) => oneOf(value, TURN_STEPS), stage: literal('initiated'), paidCosts: isCostContainer }
+	const eventSubjectFields = { cardTypes: typeFilter, excludeCardTypes: strings, exclude: isCardReference, typesFrom: literal('current'), isAtSite: boolean, controller: playerTarget }
+	const eventQueryFields = { player: isPlayerReference, relation: playerTarget, role: literal('actor', 'subjectController'), phase: (value: unknown) => oneOf(value, TURN_STEPS), stage: literal('initiated'), paidCosts: isCostContainer, sourceCardTypes: typeFilter }
 	const validateEventSubject = object(eventSubjectFields)
 	const validateEventQuery = object({ ...eventQueryFields, subject: validateEventSubject })
 	const validateEventCountCondition = object({ ...conditionalFields, ...eventQueryFields, ...eventSubjectFields, event: (value: unknown) => oneOf(value, HISTORY_EVENTS), window: literal('turn') }, ['type', 'event'])
@@ -335,7 +344,8 @@ export function createCardEffectValidators<const V extends CardEffectVocabulary>
 	const validateQueryEventCount = object({ event: value => oneOf(value, HISTORY_EVENTS), query: validateEventQuery, window: literal('turn') }, ['event', 'query', 'window'])
 	const validateEventCount = (value: RecordValue) => value.query !== undefined ? validateQueryEventCount(value) : validateCardEventCount(value)
 	const validateCountAmount = object({ count: value => record(value) && value.event !== undefined ? validateEventCount(value) : record(value) && value.query !== undefined ? object({ query: isQuery, distinctTypes: strings, card: isSingleCardReference }, ['query'])(value) : isCardReference(value) }, ['count'])
-	const validateAggregateAmount = object({ aggregate: object({ operation: literal('min', 'max', 'sum'), stat: value => oneOf(value, CARD_STATS), query: isQuery }, ['operation', 'stat', 'query']) }, ['aggregate'])
+	const validateAggregateFields = object({ operation: literal('min', 'max', 'sum'), stat: value => oneOf(value, CARD_STATS), modifier: modifierType, query: isQuery }, ['operation', 'stat', 'query'])
+	const validateAggregateAmount = object({ aggregate: (value: unknown) => validateAggregateFields(value) && statModifier(value as RecordValue) }, ['aggregate'])
 	const validateCurrentPlayerStat = object({ stat: value => oneOf(value, PLAYER_STATS), player: isPlayerReference }, ['stat', 'player'])
 	const validateTurnPlayerStat = object({ stat: value => oneOf(value, PLAYER_TURN_STATS), player: isPlayerReference, window: literal('turn') }, ['stat', 'player', 'window'])
 	const validatePlayerStatAmount = object({ playerStat: value => record(value) && (value.window === undefined ? validateCurrentPlayerStat(value) : validateTurnPlayerStat(value)) }, ['playerStat'])
@@ -368,7 +378,7 @@ export function createCardEffectValidators<const V extends CardEffectVocabulary>
 	const validateZoneChangeSource = object({ query: isQuery, count: countAmount }, ['query'])
 	const validateZoneChange = object({
 		to: literal('mainDeck', 'hand', 'manaDeck', 'discard', 'banished', 'chosen', 'base', 'manaCards'), placement: literal('top', 'bottom'), event: literal('discard', 'draw'), timing: literal('before', 'after'),
-		source: item => record(item) && validateZoneChangeSource(item),
+		source: item => record(item) && validateZoneChangeSource(item), reveal: trueValue,
 	}, ['to'])
 	const validateNaming = object({ type: literal('cardName', 'type', 'tag'), cardTypes: strings }, ['type'])
 	const validateRouting = object({ instructions: value => validateInstructions(value), affectingCard: literal('eventSubject'), subject: isCardReference, resolvingPlayer: literal('eventController', 'eventPlayer', 'selectedController', 'selectedOwner', 'self', 'opponent'), repeatFor: literal('startFromMe', 'startFromNext', 'opponents', 'others') })
@@ -400,7 +410,7 @@ export function createCardEffectValidators<const V extends CardEffectVocabulary>
 	const validateLocationConstraints = object({ locationRelation: literal('same', 'different') })
 	const validateSelectLocation = object({ area: locationArea, query: isQuery, constraints: item => record(item) && validateLocationConstraints(item) }, ['area'])
 	const validateControl = object({ duration: literal('turn', 'source'), returns: trueValue, recalls: trueValue })
-	const validateSpawn = object({ name: string, baseStrength: count, to: item => locationArea(item) || item === 'lastLocation', count: item => countAmount(item) || item === 'eachOpponentLocation', statuses: array(literal('ready', 'temporary')) }, ['name'])
+	const validateSpawn = object({ name: string, baseStrength: count, to: item => locationArea(item) || item === 'lastLocation', count: item => countAmount(item) || item === 'eachOpponentLocation', statuses: array(literal('ready', 'temporary')), create: literal(true) }, ['name'])
 	const validateCopySelection = object({ source: isSingleCardReference, targets: isCardReference, duration: literal('attached') }, ['source', 'targets'])
 	const validateCopyPlay = object({ mode: literal('copy'), subject: isSingleCardReference, copies: countAmount }, ['mode', 'subject', 'copies'])
 	const validateReplay = object({ mode: literal('replay'), subject: isSingleCardReference, costs: isCostContainer, sourceArea: locationArea, exit: literal('banished') }, ['mode', 'subject'])
@@ -408,7 +418,7 @@ export function createCardEffectValidators<const V extends CardEffectVocabulary>
 	const validatePlayPaymentOptions = object({ waive: array(costType), costReduction: array(item => isCost(item)), ignoreAll: trueValue })
 	const validatePlayPayment = (value: unknown) => boolean(value) || record(value) && validatePlayPaymentOptions(value) && (value.ignoreAll !== undefined ? value.waive === undefined && value.costReduction === undefined || invalid('ignoreAll alone') : value.waive !== undefined || value.costReduction !== undefined || invalid('waive, costReduction or ignoreAll'))
 	const validatePlay = object({ subject: isCardReference, payment: validatePlayPayment, controller: literal('owner'), destinations: array(item => locationArea(item) || item === 'lastLocation'), destination: item => locationArea(item) || item === 'lastLocation' || record(item) && validatePlayDestination(item) }, ['subject'])
-	const costFields = { type: costType, minimumCost: number, matching: strings, conditional: array(isConditional), query: isQuery, multiplier: amount }
+	const costFields = { type: costType, subject: literal('select', 'leader'), minimumCost: number, matching: strings, conditional: array(isConditional), query: isQuery, multiplier: amount }
 	const validateCost = object({ ...costFields, amount: costAmount }, ['type'])
 	const validateResolvedCost = object({ ...costFields, amount: number }, ['type', 'amount'])
 	const arithmeticOperand = (value: unknown) => amount(value) || oneOf(value, DAMAGE_AMOUNTS)

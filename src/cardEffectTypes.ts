@@ -1,4 +1,4 @@
-import type { CardEffectVocabulary, DefaultVocabulary, INFINITY_COST, EACH_OPPONENT_LOCATION } from './cardEffectVocabulary.ts'
+import type { CardEffectVocabulary, DefaultVocabulary, INFINITY_COST, EACH_OPPONENT_LOCATION, SUBJECT_COST_TYPES } from './cardEffectVocabulary.ts'
 // Serialized card/effect output contract. No game engine or application dependencies.
 export type TurnStepState<V extends CardEffectVocabulary = DefaultVocabulary> = V['TURN_STEPS'][number]
 export type CostSourceType = 'cardPlay' | 'activatedAbility' | 'effect'
@@ -150,6 +150,7 @@ export interface CardConditionalCompare<V extends CardEffectVocabulary = Default
 	value: AmountExpression<V>
 }
 export type CardConditionalType<V extends CardEffectVocabulary = DefaultVocabulary> = V['CONDITIONAL_TYPES'][number]
+export type FacedownScope = 'canPlay' | 'played'
 interface CardConditionalFields<V extends CardEffectVocabulary = DefaultVocabulary> {
 	min?: AmountExpression<V>
 	max?: AmountExpression<V>
@@ -157,6 +158,8 @@ interface CardConditionalFields<V extends CardEffectVocabulary = DefaultVocabula
 	unlessPaidAdditionalCost?: boolean
 	not?: boolean
 	eventPhase?: TurnStepState<V>
+	/** Showdown only: a showdown at any battlefield, not just the card's. */
+	anywhere?: true
 }
 /** Event counts expose occurrence filters directly; numeric amounts remain available for composition. */
 export type EventCountConditionFields<V extends CardEffectVocabulary = DefaultVocabulary> = Omit<EventQuery<V>, 'subject'> & EventSubjectFilter<V> & {
@@ -166,7 +169,9 @@ export type EventCountConditionFields<V extends CardEffectVocabulary = DefaultVo
 }
 /** Numeric and event conditions share bounds, inversion and payment bypass. */
 export type CardConditional<V extends CardEffectVocabulary = DefaultVocabulary> = CardConditionalFields<V> & (
-	{ type: Exclude<CardConditionalType<V>, 'amount' | 'eventCount' | 'all' | 'any'>; amount?: never }
+	{ type: Exclude<CardConditionalType<V>, 'amount' | 'eventCount' | 'all' | 'any' | 'facedown'>; amount?: never }
+	/** Whether the card can be played face down, or was played from face down (or still is face down). */
+	| { type: Extract<CardConditionalType<V>, 'facedown'>; scope: FacedownScope; amount?: never }
 	| { type: Extract<CardConditionalType<V>, 'amount'>; amount: AmountExpression<V> }
 	| ({ type: Extract<CardConditionalType<V>, 'eventCount'>; amount?: never } & EventCountConditionFields<V>)
 	| { type: Extract<CardConditionalType<V>, 'all' | 'any'>; conditional: CardConditional<V>[]; amount?: never; min?: never; max?: never; compare?: never }
@@ -195,11 +200,17 @@ export interface CardModifier<V extends CardEffectVocabulary = DefaultVocabulary
 	replaceID?: string
 	sourceCardID?: string
 	playPermission?: PlayPermission<V>
-	/** String payload interpreted by the modifier kind; adds one type or action window. */
-	value?: string
+	/** Type only: the type or tag the card gains. */
+	addedType?: string
+	/** actionWindows only: a window the card can also be played in. */
+	actionWindow?: ActionWindow<V>
+	/** Repeat only: which plays the repeat reaches. Unset is the target card's own play; `spells` is its play only when it's a spell, and `abilities` its activated abilities. */
+	appliesTo?: ('spells' | 'abilities')[]
 }
 export type PlayerTarget<V extends CardEffectVocabulary = DefaultVocabulary> = V['PLAYER_TARGETS'][number]
 export type CostType<V extends CardEffectVocabulary = DefaultVocabulary> = V['COST_TYPES'][number]
+/** Costs that may act on a chosen card instead of the paying card. */
+export type SubjectCostType = (typeof SUBJECT_COST_TYPES)[number]
 export type CostOptionality = 'optional' | 'replaces'
 export type LocationArea<V extends CardEffectVocabulary = DefaultVocabulary> = V['LOCATION_AREAS'][number]
 export type CardType<V extends CardEffectVocabulary = DefaultVocabulary> = V['CARD_TYPES'][number]
@@ -213,11 +224,12 @@ export interface Naming<V extends CardEffectVocabulary = DefaultVocabulary> {
 }
 export type CardRelationType<V extends CardEffectVocabulary = DefaultVocabulary> = V['CARD_RELATION_TYPES'][number]
 export type CardRelations<V extends CardEffectVocabulary = DefaultVocabulary> = Partial<Record<CardRelationType<V>, CardSetRequirement<V> | CardSetRequirement<V>[]>>
-export interface CardStatAmount<V extends CardEffectVocabulary = DefaultVocabulary> {
-	stat: V['CARD_STATS'][number]
+/** A card's stat; modifierAmount totals the amounts of one modifier type on it, such as a keyword's amount. */
+export type CardStatAmount<V extends CardEffectVocabulary = DefaultVocabulary> = CardStatSelector<V> & {
 	card: EffectSingleCardReference<V>
 	previous?: true
 }
+export type CardStatSelector<V extends CardEffectVocabulary = DefaultVocabulary> = { stat: Exclude<V['CARD_STATS'][number], 'modifierAmount'>; modifier?: never } | { stat: Extract<V['CARD_STATS'][number], 'modifierAmount'>; modifier: CardModifierType<V> }
 /** Match recorded subject metadata; only type filtering may explicitly read the current card. */
 export interface EventSubjectFilter<V extends CardEffectVocabulary = DefaultVocabulary> {
 	cardTypes?: CardTypeFilter<V>
@@ -225,6 +237,8 @@ export interface EventSubjectFilter<V extends CardEffectVocabulary = DefaultVoca
 	exclude?: EffectCardReference<V>
 	typesFrom?: 'current'
 	isAtSite?: boolean
+	/** The subject's controller relative to the event's actor, such as an enemy card chosen by you. */
+	controller?: PlayerTarget<V>
 }
 /** Select recorded occurrences independently of today's card zones and controllers. */
 export interface EventQuery<V extends CardEffectVocabulary = DefaultVocabulary> {
@@ -239,6 +253,8 @@ export interface EventQuery<V extends CardEffectVocabulary = DefaultVocabulary> 
 	/** Completed occurrences by default; initiated includes pending and completed attempts once each. */
 	stage?: 'initiated'
 	paidCosts?: EffectCostContainer<V>
+	/** Types of the card whose spell or ability caused the event. */
+	sourceCardTypes?: CardTypeFilter<V>
 }
 export interface CardEventCount<V extends CardEffectVocabulary = DefaultVocabulary> {
 	event: V['HISTORY_EVENTS'][number]
@@ -270,11 +286,11 @@ export type DynamicAmount<V extends CardEffectVocabulary = DefaultVocabulary> =
 	| CardStatAmount<V>
 	| { payment: { cost: CostType<V>; group?: string } }
 	| { count: EffectCardReference<V> | { query: CardSetQuery<V>; distinctTypes?: (CardType<V> | string)[]; card?: EffectSingleCardReference<V> } | EventCount<V> }
-	| { aggregate: { operation: 'min' | 'max' | 'sum'; stat: V['CARD_STATS'][number]; query: CardSetQuery<V> } }
+	| { aggregate: CardStatSelector<V> & { operation: 'min' | 'max' | 'sum'; query: CardSetQuery<V> } }
 	| { playerStat: PlayerStatAmount<V> }
 	| { gameStat: { stat: V['GAME_STATS'][number] } }
 	| { calculation: AmountCalculation<V> }
-export type CoreAmountReference<V extends CardEffectVocabulary = DefaultVocabulary> = V['CORE_AMOUNTS'][number] | DynamicAmount<V>
+export type CoreAmountReference<V extends CardEffectVocabulary = DefaultVocabulary> = DynamicAmount<V>
 export type DamageAmountReference<V extends CardEffectVocabulary = DefaultVocabulary> = V['DAMAGE_AMOUNTS'][number] | DynamicAmount<V>
 export type AmountReference<V extends CardEffectVocabulary = DefaultVocabulary> = CoreAmountReference<V> | DamageAmountReference<V> | typeof EACH_OPPONENT_LOCATION
 export type AmountExpression<V extends CardEffectVocabulary = DefaultVocabulary, Reference extends AmountReference<V> = CoreAmountReference<V>> = number | Reference
@@ -285,6 +301,8 @@ export type DamageAmountExpression<V extends CardEffectVocabulary = DefaultVocab
 export type SpawnCountExpression<V extends CardEffectVocabulary = DefaultVocabulary> = CountExpression<V> | typeof EACH_OPPONENT_LOCATION
 export interface EffectCostDefinition<V extends CardEffectVocabulary = DefaultVocabulary> {
 	type: CostType<V>
+	/** The paying card itself by default; select: cards the payer chooses (from their hand for discard, their trash for recycle); leader: one of the payer's leaders, which they choose when they have several (tap only). A discard cost always discards chosen cards. */
+	subject?: 'select' | 'leader'
 	minimumCost?: number
 	matching?: string[]
 	conditional?: CardConditional<V>[]
@@ -351,6 +369,8 @@ export interface CardSetQuery<V extends CardEffectVocabulary = DefaultVocabulary
 	requiredActionWindow?: ActionWindow<V>
 	relations?: CardRelations<V>
 	isFacedown?: true
+	/** Every color of the card is one of the source player's leader colors. */
+	withinLeaderColors?: true
 	siteController?: 'selected' | 'open' | 'opponent' | 'self'
 }
 export type EffectSelectionTiming = 'target' | 'privateChoice' | 'resolutionChoice' | 'programmatic'
@@ -477,6 +497,8 @@ export type EffectZoneChange<V extends CardEffectVocabulary = DefaultVocabulary>
 	event?: never
 	timing?: never
 	source?: EffectZoneChangeSource<V>
+	/** The moved cards are shown to every player as they move ("Reveal it. Put it into your hand."). */
+	reveal?: true
 } | {
 	to: 'hand'
 	/** Drawing a specified inspected card retains draw events. */
@@ -665,6 +687,8 @@ export interface EffectInstance<V extends CardEffectVocabulary = DefaultVocabula
 		baseStrength?: number
 		count?: SpawnCountExpression<V>
 		statuses?: ('ready' | 'temporary')[]
+		/** Create the token on the board without playing it: no play triggers or play counts see it. */
+		create?: true
 	}
 	copySelection?: {
 		source: EffectSingleCardReference<V>
